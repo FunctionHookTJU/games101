@@ -2,49 +2,60 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/imgcodecs.hpp>
+#include <string>
+#include <cstring>
 
 using namespace std;
 using namespace cv;
 
 int main(int argc, char *argv[]) {
-    // ========== è¾“å…¥/è¾“å‡ºè·¯å¾„ ==========
-    // ä¸ä¼ å‚æ•°æ—¶é»˜è®¤ä½¿ç”¨å½“å‰ç›®å½•ä¸‹çš„ output.bmp
-    string inputPath = (argc >= 2) ? argv[1] : "output.bmp";
-    string outputPath = (argc >= 3) ? argv[2] : "output_dft.bmp";
 
-    // ========== è¯»å–è¾“å…¥å›¾åƒ ==========
+    string inputPath = (argc >= 2) ? argv[1] : "input.png";
+    string tmpPath;
+    // È¥µôÀ©Õ¹Ãû£¨½öµ±À©Õ¹ÃûÔÚ×îºóÒ»¸öÂ·¾¶·Ö¸ô·ûÖ®ºóÊ±£©
+    size_t last_slash = inputPath.find_last_of("/\\");
+    size_t last_dot = inputPath.find_last_of('.');
+    if (last_dot == string::npos || (last_slash != string::npos && last_dot < last_slash)) {
+        // Ã»ÓĞÀ©Õ¹Ãû»ò×îºóµÄµãÔÚÂ·¾¶·Ö¸ô·ûÖ®Ç°£º±£ÁôÔ­Ãû
+        tmpPath = inputPath;
+    } else {
+        tmpPath = inputPath.substr(0, last_dot);
+    }
+    string outputPath = (argc >= 3) ? argv[2] : tmpPath + "_output.bmp";
+
+
     Mat img = imread(inputPath, IMREAD_GRAYSCALE);
     if (img.empty()) {
-        cerr << "é”™è¯¯: æ— æ³•è¯»å–å›¾åƒ " << inputPath << endl;
+        cerr << "´íÎó: ÎŞ·¨¶ÁÈ¡Í¼Ïñ " << inputPath << endl;
         return -1;
     }
-    cout << "è¾“å…¥: " << inputPath << " (" << img.cols << "x" << img.rows << ")" << endl;
+    cout << "ÊäÈë: " << inputPath << " (" << img.cols << "x" << img.rows << ")" << endl;
 
     img.convertTo(img, CV_32F);
 
-    // ========== æ‰©å±•åˆ°æœ€ä¼˜ DFT å°ºå¯¸ï¼ˆåŠ é€Ÿè¿ç®—ï¼‰ ==========
+    //À©Õ¹µ½×îÓÅ DFT ³ß´ç£¨¼ÓËÙÔËËã£©
     Mat padded;
     int rows = getOptimalDFTSize(img.rows);
     int cols = getOptimalDFTSize(img.cols);
     copyMakeBorder(img, padded, 0, rows - img.rows, 0, cols - img.cols,
                    BORDER_CONSTANT, Scalar::all(0));
 
-    // ========== DFT ==========
+    //DFT
     Mat planes[] = {padded, Mat::zeros(padded.size(), CV_32F)};
     Mat complexImg;
     merge(planes, 2, complexImg);
     dft(complexImg, complexImg);
 
-    // ========== è®¡ç®—å¹…åº¦è°± ==========
+    //¼ÆËã·ù¶ÈÆ×
     split(complexImg, planes);
     magnitude(planes[0], planes[1], planes[0]);
 
     Mat mag = planes[0];
-    mag += Scalar::all(1);          // é¿å… log(0)
+    mag += Scalar::all(1);          // ±ÜÃâ log(0)
     log(mag, mag);
     normalize(mag, mag, 0, 1, NORM_MINMAX);
 
-    // ========== è±¡é™äº¤æ¢ï¼ˆä½é¢‘ç§»åˆ°ä¸­å¿ƒï¼‰ ==========
+    //ÏóÏŞ½»»»£¨µÍÆµÒÆµ½ÖĞĞÄ£©
     int cx = mag.cols / 2;
     int cy = mag.rows / 2;
 
@@ -61,17 +72,16 @@ int main(int argc, char *argv[]) {
     q2.copyTo(q1);
     tmp.copyTo(q2);
 
-    // ========== ä¿å­˜è¾“å‡ºå›¾åƒ ==========
     Mat outputImg;
-    mag.convertTo(outputImg, CV_8U, 255.0);   // [0,1]æµ®ç‚¹ â†’ [0,255] 8-bit
+    mag.convertTo(outputImg, CV_8U, 255.0);   // [0,1]¸¡µã ¡ú [0,255] 8-bit
 
     if (imwrite(outputPath, outputImg)) {
-        cout << "è¾“å‡º: " << outputPath << " (" << outputImg.cols << "x" << outputImg.rows << ")" << endl;
+        cout << "Êä³ö: " << outputPath << " (" << outputImg.cols << "x" << outputImg.rows << ")" << endl;
     } else {
-        cerr << "é”™è¯¯: æ— æ³•ä¿å­˜ " << outputPath << endl;
+        cerr << "´íÎó: ÎŞ·¨±£´æ " << outputPath << endl;
         return -1;
     }
 
-    cout << "å¤„ç†å®Œæˆï¼" << endl;
+    cout << "´¦ÀíÍê³É£¡" << endl;
     return 0;
 }
