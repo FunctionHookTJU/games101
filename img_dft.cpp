@@ -4,13 +4,37 @@
 #include <opencv2/imgcodecs.hpp>
 #include <string>
 #include <cstring>
+#include <vector>
 
 using namespace std;
 using namespace cv;
 
-int main(int argc, char *argv[]) {
+Mat high_past_filter(Mat mag){ 
+    Mat out;
+    // 简单占位：将归一化的浮点谱转为 8 位图像输出
+    mag.convertTo(out, CV_8U, 255.0);
+    return out;
 
-    string inputPath = (argc >= 2) ? argv[1] : "input.png";
+}
+
+int main(int argc, char *argv[]) {
+    // 解析命令行参数：收集非 flag 的位置参数，识别 "--hpf" 标志
+    vector<string> positional;
+#ifndef HPF
+    bool hpf = false; // 默认运行时关闭，除非传参开启
+#else
+    bool hpf = true;  // 如果编译时定义了 HPF，默认开启
+#endif
+    for (int i = 1; i < argc; ++i) {
+        string s = argv[i];
+        if (s == "--hpf") {
+            hpf = true;
+        } else {
+            positional.push_back(s);
+        }
+    }
+
+    string inputPath = (positional.size() >= 1) ? positional[0] : "input.png";
     string tmpPath;
     // 去掉扩展名（仅当扩展名在最后一个路径分隔符之后时）
     size_t last_slash = inputPath.find_last_of("/\\");
@@ -21,7 +45,7 @@ int main(int argc, char *argv[]) {
     } else {
         tmpPath = inputPath.substr(0, last_dot);
     }
-    string outputPath = (argc >= 3) ? argv[2] : tmpPath + "_output.bmp";
+    string outputPath = (positional.size() >= 2) ? positional[1] : tmpPath + "_output.bmp";
 
 
     Mat img = imread(inputPath, IMREAD_GRAYSCALE);
@@ -73,7 +97,11 @@ int main(int argc, char *argv[]) {
     tmp.copyTo(q2);
 
     Mat outputImg;
-    mag.convertTo(outputImg, CV_8U, 255.0);   // [0,1]浮点 → [0,255] 8-bit
+    if (hpf) {
+        outputImg = high_past_filter(mag);
+    } else {
+        mag.convertTo(outputImg, CV_8U, 255.0);   // [0,1]浮点 → [0,255] 8-bit
+    }
 
     if (imwrite(outputPath, outputImg)) {
         cout << "输出: " << outputPath << " (" << outputImg.cols << "x" << outputImg.rows << ")" << endl;
