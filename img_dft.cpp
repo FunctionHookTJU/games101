@@ -56,21 +56,22 @@ int main(int argc, char *argv[]) {
     bool cent = true;  // 如果编译时定义了 HPF，默认开启
 #endif
 
-
+    double hpf_range = 0.05;  // 默认截止比例（可被 --hpf-range 覆盖）
     for (int i = 1; i < argc; ++i) {
         string s = argv[i];
         if (s == "--hpf") {
             hpf = true;
-            break;
-        } else if( s == "--cent"){ 
-            cent = true;           
-        }
-        else {
+        } else if (s == "--hpf-range" && i + 1 < argc) {
+            hpf = true;
+            hpf_range = stod(argv[++i]);  // 读取下一个参数作为范围值
+        } else if (s == "--cent") {
+            cent = true;
+        } else {
             positional.push_back(s);
         }
     }
 
-    string inputPath = (positional.size() >= 1) ? positional[0] : "input.jpg";
+    string inputPath = (positional.size() >= 1) ? positional[0] : "input.png";
     string tmpPath;
     // 去掉扩展名（仅当扩展名在最后一个路径分隔符之后时）
     size_t last_slash = inputPath.find_last_of("/\\");
@@ -109,9 +110,9 @@ int main(int argc, char *argv[]) {
     // ========== 高通滤波（在频域中间步骤） ==========
     if (hpf) {
         // 截止参数 σ：通常设为图像短边的 3%~10%
-        double sigma = max(1.0, (double)min(rows, cols) * 0.05);
+        double sigma = max(1.0, (double)min(rows, cols) * hpf_range);
         apply_hpf(complexImg, sigma);
-        cout << "高通滤波已应用 (sigma=" << sigma << ")" << endl;
+        cout << "高通滤波已应用 (sigma=" << sigma << ", range=" << hpf_range << ")" << endl;
     }
 
     // ===== 保存滤波后的频域副本（供 IDFT 用），因为后面计算幅度会覆盖实部 =====
