@@ -55,18 +55,25 @@ int main(int argc, char *argv[]) {
 #else
     bool cent = true;  // 如果编译时定义了 HPF，默认开启
 #endif
-
+    bool bitwise__ = false;
     double hpf_range = 0.05;  // 默认截止比例（可被 --hpf-range 覆盖）
     for (int i = 1; i < argc; ++i) {
         string s = argv[i];
         if (s == "--hpf") {
             hpf = true;
-        } else if (s == "--hpf-range" && i + 1 < argc) {
+        } 
+        else if (s == "--hpf-range" && i + 1 < argc) {
             hpf = true;
             hpf_range = stod(argv[++i]);  // 读取下一个参数作为范围值
-        } else if (s == "--cent") {
+        } 
+        else if (s == "--cent") {
             cent = true;
-        } else {
+        } 
+        else if( s == "--bitwise"){
+            bitwise__ = true;
+        }
+        
+        else {
             positional.push_back(s);
         }
     }
@@ -149,6 +156,7 @@ int main(int argc, char *argv[]) {
         tmp.copyTo(q2);
     }
     Mat outputImg;
+
     if (hpf) {
         // HPF 模式：用之前保存的频域副本做 IDFT，得到空间域锐化图像
         idft(complexForIDFT, complexForIDFT, DFT_SCALE | DFT_REAL_OUTPUT);
@@ -160,8 +168,15 @@ int main(int argc, char *argv[]) {
         // 归一化到 [0,255] 用于保存
         normalize(cropped, cropped, 0, 255, NORM_MINMAX);
         cropped.convertTo(outputImg, CV_8U);
+        
+        if(bitwise__){
+            bitwise_not(outputImg,outputImg);
+        }
     } else {
         mag.convertTo(outputImg, CV_8U, 255.0);   // [0,1]浮点 → [0,255] 8-bit
+        if(bitwise__){
+            bitwise_not(outputImg,outputImg);
+        }
     }
 
     if (imwrite(outputPath, outputImg)) {
