@@ -5,16 +5,41 @@
 #include <string>
 #include <cstring>
 #include <vector>
+#include <cmath>
 
 using namespace std;
 using namespace cv;
 
-Mat high_past_filter(Mat mag){ 
-    Mat out;
-    // 简单占位：将归一化的浮点谱转为 8 位图像输出
-    mag.convertTo(out, CV_8U, 255.0);
-    return out;
+// ========== 高通滤波相关函数 ==========
 
+// 创建高斯高通滤波器 (Gaussian High-Pass Filter) 掩码
+// 频域中 DC 分量在四角，因此用像素到最近角点的距离来衡量"低频程度"
+//   D(u,v) = sqrt( du? + dv? ),  du = min(c, N-c), dv = min(r, M-r)
+//   H(u,v) = 1 - exp( -D? / (2σ?) )
+Mat create_gaussian_hpf_mask(Size size, double sigma) {
+    Mat mask(size, CV_32F);
+    int rows = size.height, cols = size.width;
+    for (int r = 0; r < rows; r++) {
+        float* ptr = mask.ptr<float>(r);
+        double dv = (double)min(r, rows - 1 - r);   // 到最近水平边界的距离
+        for (int c = 0; c < cols; c++) {
+            double du = (double)min(c, cols - 1 - c); // 到最近垂直边界的距离
+            double d2 = du * du + dv * dv;
+            // 高斯高通: 低频 → 0, 高频 → 1
+            ptr[c] = 1.0f - (float)exp(-d2 / (2.0 * sigma * sigma));
+        }
+    }
+    return mask;
+}
+
+// 对复数频域图像应用高通滤波（原地修改 complexImg）
+void apply_hpf(Mat& complexImg, double sigma) {
+    Mat mask = create_gaussian_hpf_mask(complexImg.size(), sigma);
+    Mat planes[2];
+    split(complexImg, planes);
+    multiply(planes[0], mask, planes[0]);  // 实部 × 掩码
+    multiply(planes[1], mask, planes[1]);  // 虚部 × 掩码
+    merge(planes, 2, complexImg);
 }
 
 int main(int argc, char *argv[]) {
@@ -25,16 +50,27 @@ int main(int argc, char *argv[]) {
 #else
     bool hpf = true;  // 如果编译时定义了 HPF，默认开启
 #endif
+#ifndef CENT
+    bool cent = false; // 默认运行时关闭，除非传参开启
+#else
+    bool cent = true;  // 如果编译时定义了 HPF，默认开启
+#endif
+
+
     for (int i = 1; i < argc; ++i) {
         string s = argv[i];
         if (s == "--hpf") {
             hpf = true;
-        } else {
+            break;
+        } else if( s == "--cent"){ 
+            cent = true;           
+        }
+        else {
             positional.push_back(s);
         }
     }
 
-    string inputPath = (positional.size() >= 1) ? positional[0] : "input.png";
+    string inputPath = (positional.size() >= 1) ? positional[0] : "input.jpg";
     string tmpPath;
     // 去掉扩展名（仅当扩展名在最后一个路径分隔符之后时）
     size_t last_slash = inputPath.find_last_of("/\\");
@@ -45,7 +81,7 @@ int main(int argc, char *argv[]) {
     } else {
         tmpPath = inputPath.substr(0, last_dot);
     }
-    string outputPath = (positional.size() >= 2) ? positional[1] : tmpPath + "_output.bmp";
+    string outputPath = (positional.size() >= 2) ? positional[1] : tmpPath + "_output.png";
 
 
     Mat img = imread(inputPath, IMREAD_GRAYSCALE);
@@ -70,7 +106,21 @@ int main(int argc, char *argv[]) {
     merge(planes, 2, complexImg);
     dft(complexImg, complexImg);
 
-    //计算幅度谱
+    // ========== 高通滤波（在频域中间步骤） ==========
+    if (hpf) {
+        // 截止参数 σ：通常设为图像短边的 3%~10%
+        double sigma = max(1.0, (double)min(rows, cols) * 0.05);
+        apply_hpf(complexImg, sigma);
+        cout << "高通滤波已应用 (sigma=" << sigma << ")" << endl;
+    }
+
+    // ===== 保存滤波后的频域副本（供 IDFT 用），因为后面计算幅度会覆盖实部 =====
+    Mat complexForIDFT;
+    if (hpf) {
+        complexImg.copyTo(complexForIDFT);
+    }
+
+    //计算幅度谱（用于可视化）—— 注意 magnitude() 会原地覆盖 planes[0]！
     split(complexImg, planes);
     magnitude(planes[0], planes[1], planes[0]);
 
@@ -80,25 +130,35 @@ int main(int argc, char *argv[]) {
     normalize(mag, mag, 0, 1, NORM_MINMAX);
 
     //象限交换（低频移到中心）
-    int cx = mag.cols / 2;
-    int cy = mag.rows / 2;
+    if(cent){
+        int cx = mag.cols / 2;
+        int cy = mag.rows / 2;
 
-    Mat q0(mag, Rect(0, 0, cx, cy));
-    Mat q1(mag, Rect(cx, 0, cx, cy));
-    Mat q2(mag, Rect(0, cy, cx, cy));
-    Mat q3(mag, Rect(cx, cy, cx, cy));
-    Mat tmp;
+        Mat q0(mag, Rect(0, 0, cx, cy));
+        Mat q1(mag, Rect(cx, 0, cx, cy));
+        Mat q2(mag, Rect(0, cy, cx, cy));
+        Mat q3(mag, Rect(cx, cy, cx, cy));
+        Mat tmp;
 
-    q0.copyTo(tmp);
-    q3.copyTo(q0);
-    tmp.copyTo(q3);
-    q1.copyTo(tmp);
-    q2.copyTo(q1);
-    tmp.copyTo(q2);
-
+        q0.copyTo(tmp);
+        q3.copyTo(q0);
+        tmp.copyTo(q3);
+        q1.copyTo(tmp);
+        q2.copyTo(q1);
+        tmp.copyTo(q2);
+    }
     Mat outputImg;
     if (hpf) {
-        outputImg = high_past_filter(mag);
+        // HPF 模式：用之前保存的频域副本做 IDFT，得到空间域锐化图像
+        idft(complexForIDFT, complexForIDFT, DFT_SCALE | DFT_REAL_OUTPUT);
+        // 裁剪回原始尺寸
+        Mat cropped = complexForIDFT(Rect(0, 0, img.cols, img.rows));
+        // 取绝对值：平坦区域≈0→黑，边缘(正/负大值)→白
+        // 否则 NORM_MINMAX 会把 0 映射到灰色(~128)
+        cropped = abs(cropped);
+        // 归一化到 [0,255] 用于保存
+        normalize(cropped, cropped, 0, 255, NORM_MINMAX);
+        cropped.convertTo(outputImg, CV_8U);
     } else {
         mag.convertTo(outputImg, CV_8U, 255.0);   // [0,1]浮点 → [0,255] 8-bit
     }
